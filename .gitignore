@@ -1,0 +1,7 @@
+*.bin
+*.img
+*.tar.gz
+__pycache__/
+*.pyc
+stock_dump/
+dist/
