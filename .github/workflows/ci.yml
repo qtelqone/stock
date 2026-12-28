@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: verify and package stock tools
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: compile recover_vendor_fec.py
+        run: python3 -m py_compile recover_vendor_fec.py
+
+      - name: run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: verify SHA256SUMS.txt format and fstab.mt6735.stock checksum
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re, sys
+          lines = pathlib.Path("SHA256SUMS.txt").read_text().splitlines()
+          if not lines:
+              sys.exit("SHA256SUMS.txt is empty")
+          pattern = re.compile(r"^[0-9a-f]{64}  \S+$")
+          for idx, line in enumerate(lines, 1):
+              if not pattern.match(line):
+                  sys.exit(f"invalid format on line {idx}: {line!r}")
+          print(f"verified {len(lines)} entries in SHA256SUMS.txt")
+          EOF
+          grep '  fstab.mt6735.stock$' SHA256SUMS.txt | sha256sum -c -
+
+      - name: package stock tools archive
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="${GITHUB_SHA::7}"
+          fi
+          mkdir -p dist
+          tar -czf "dist/qtelqone-stock-tools-${VERSION}.tar.gz" \
+            recover_vendor_fec.py \
+            fstab.mt6735.stock \
+            SHA256SUMS.txt \
+            README.md
+          ls -lh dist/
+
+      - name: upload tools archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qtelqone-stock-tools
+          path: dist/qtelqone-stock-tools-*.tar.gz
+
+      - name: publish release archive on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/qtelqone-stock-tools-*.tar.gz
